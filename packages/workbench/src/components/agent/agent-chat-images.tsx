@@ -92,7 +92,7 @@ export function AgentChatImages({ images, activePreview, onRemove, removeDisable
                 const url = previewUrlFor(image.storageKey);
                 return <div key={image.storageKey} className="relative">
                     <button type="button" className="flex size-16 cursor-pointer items-center justify-center overflow-hidden rounded-lg" title={image.name} aria-label={`查看参考图：${image.name}`} onClick={(event) => void open(image.storageKey, event.currentTarget)}>
-                        {url && failedPreviews[image.storageKey] !== url ? <img src={url} alt={image.name} className="size-full object-contain" onError={() => setFailedPreviews((value) => ({ ...value, [image.storageKey]: url }))} /> : <ImageIcon className="size-5 opacity-60" />}
+                        {url && failedPreviews[image.storageKey] !== url ? <img src={url} alt={image.name} loading="lazy" decoding="async" className="size-full object-contain" onError={() => setFailedPreviews((value) => ({ ...value, [image.storageKey]: url }))} /> : <ImageIcon className="size-5 opacity-60" />}
                     </button>
                     {onRemove ? <button type="button" disabled={removeDisabled} className="absolute -right-1 -top-1 cursor-pointer rounded-full p-0.5" style={{ background: theme.toolbar.panel, color: theme.node.text }} aria-label={`移除参考图：${image.name}`} onClick={() => {
                         if (current.current?.storageKey === image.storageKey) current.current.close();

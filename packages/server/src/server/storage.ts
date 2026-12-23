@@ -16,12 +16,12 @@ const workSyncWriteSchema = syncWriteSchema.extend({ next: workSyncRecordSchema 
 const chatSyncWriteSchema = syncWriteSchema.extend({ next: chatSyncRecordSchema });
 const chatDeletionSchema = z.object({ next: chatSyncRecordSchema, clientId: z.string() }).strict();
 
-async function sendAsset(res: Response, asset: { handle: FileHandle; mime: string }) {
+async function sendAsset(res: Response, asset: { handle: FileHandle; mime: string }, cacheControl = "private, max-age=31536000, immutable") {
     try {
         if (res.destroyed) return;
         res.setHeader("Content-Type", asset.mime);
         res.setHeader("X-Content-Type-Options", "nosniff");
-        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("Cache-Control", cacheControl);
         res.setHeader("Content-Disposition", "attachment");
         await pipeline(asset.handle.createReadStream({ start: 0 }), res);
     } catch (error) {
@@ -61,9 +61,8 @@ export function mountStorage(app: Express, storage: FsStorage) {
     });
     app.get("/api/storage-inspection/images/:key/preview", async (req, res) => {
         const preview = await storage.inspectImagePreview(req.params.key);
-        res.setHeader("Cache-Control", "private, no-store");
         if (!preview) return void res.status(204).end();
-        await sendAsset(res, preview);
+        await sendAsset(res, preview, "private, no-store");
     });
     app.post("/api/storage-inspection/cleanup", async (_req, res) => {
         res.json(await storage.cleanup());
@@ -137,7 +136,10 @@ export function mountStorage(app: Express, storage: FsStorage) {
         res.json(await storage.save(req.params.collection, req.params.key, null, clientId));
     });
     app.get("/api/assets/:collection/:key", async (req, res) => {
-        const asset = await storage.openAsset(assetCollection(req.params.collection), req.params.key);
+        const collection = assetCollection(req.params.collection);
+        const asset = collection === "previews"
+            ? await storage.ensureImagePreview(req.params.key)
+            : await storage.openAsset(collection, req.params.key);
         if (!asset) return void res.sendStatus(404);
         await sendAsset(res, asset);
     });

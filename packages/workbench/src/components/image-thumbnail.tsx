@@ -10,7 +10,7 @@ export function ImageThumbnail({ storageKey, alt, className }: { storageKey?: st
     useEffect(() => { void loadImagePreview(storageKey); }, [storageKey]);
     return <span className={cn("grid overflow-hidden place-items-center", className)}>
         {preview && preview !== failed
-            ? <img src={preview} alt={alt} onError={() => setFailed(preview)} className="size-full object-cover" />
+            ? <img src={preview} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(preview)} className="size-full object-cover" />
             : <ImageIcon aria-label={alt} className="size-5 opacity-40" />}
     </span>;
 }

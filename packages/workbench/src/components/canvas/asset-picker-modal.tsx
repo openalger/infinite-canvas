@@ -75,6 +75,8 @@ const kindOptions = ["all", "text", "image", "video", "audio"];
 function PickerCard({ asset, onPick }: { asset: Asset; onPick: PickAsset }) {
     const [failed, setFailed] = useState<string>();
     const { title, kind } = asset;
+    const storageKey = asset.kind === "image" ? asset.data.storageKey : undefined;
+    useEffect(() => { if (storageKey) void loadImagePreview(storageKey); }, [storageKey]);
     const cover = assetCoverUrl(asset);
     return (
         <button
@@ -83,7 +85,7 @@ function PickerCard({ asset, onPick }: { asset: Asset; onPick: PickAsset }) {
             onClick={() => void onPick(asset)}
         >
             {cover && cover !== failed ? (
-                <img src={cover} alt={title} onError={() => setFailed(cover)} className="aspect-[4/3] w-full object-cover" />
+                <img src={cover} alt={title} loading="lazy" decoding="async" onError={() => setFailed(cover)} className="aspect-[4/3] w-full object-cover" />
             ) : (
                 <div className="flex aspect-[4/3] items-center justify-center bg-stone-100 p-3 text-center text-xs leading-5 text-stone-500 dark:bg-stone-800 dark:text-stone-400">{kind === "audio" ? <Music2 aria-hidden className="size-6" /> : title}</div>
             )}
@@ -102,7 +104,6 @@ function MyAssetsTab({ onInsert }: { onInsert: PickAsset }) {
     useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
     const assets = useAssetStore((state) => state.assets);
     const folders = useAssetStore((state) => state.folders);
-    useEffect(() => { for (const asset of assets) if (asset.kind === "image") void loadImagePreview(asset.data.storageKey); }, [assets]);
     const [keyword, setKeyword] = useState("");
     const [kindFilter, setKindFilter] = useState("all");
     const [folder, setFolder] = useState<string>(allAssetsFolderId);

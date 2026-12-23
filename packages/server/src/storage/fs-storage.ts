@@ -18,6 +18,7 @@ import { logger } from "../utils/logger.js";
 import { archiveResourceSchema, type ArchiveInstall, type ArchiveResource } from "@infinite-canvas/shared/work-archive";
 import { applyAssetEdits, assetLibraryEditsSchema, type AssetLibraryEdits } from "@infinite-canvas/shared/sync-records";
 import { readDiskJson, readDiskText, writeDiskJson } from "./records.js";
+import { createImagePreview } from "./image-preview.js";
 import { pluginSyncStorageKey, pluginSyncStoragePrefix, type PluginSyncDomainSnapshot } from "@infinite-canvas/shared/sync-data";
 import { applyWorkspaceConfigMutation, defaultWorkspaceConfig, storedWorkspaceConfigSchema, type WorkspaceConfigMutation } from "@infinite-canvas/shared/workspace-config";
 
@@ -65,6 +66,9 @@ export class FsStorage {
     private queue: Promise<unknown> = Promise.resolve();
     private listeners = new Set<(event: StorageChange) => void>();
     private closing = false;
+    private previewTasks = new Map<string, Promise<{ handle: FileHandle; mime: string } | null>>();
+    private previewActive = 0;
+    private previewWaiters: Array<() => void> = [];
     private constructor(readonly directory: string, private readonly lock: FileHandle) {}
 
     static async open(directory: string) {
@@ -383,6 +387,48 @@ export class FsStorage {
         const record = await this.read<{ mime: string }>(collection, key);
         if (!record?.value) return null;
         return { handle: await open(this.binaryPath(collection, key, record.value.mime), constants.O_RDONLY | constants.O_NOFOLLOW), mime: record.value.mime };
+    }
+
+    /** 读取缩略图；缺失时从原图生成 WebP 并落盘，后续请求直接命中缓存。 */
+    async ensureImagePreview(key: string) {
+        const existing = await this.openAsset("previews", key).catch(() => null);
+        if (existing) return existing;
+        const pending = this.previewTasks.get(key);
+        if (pending) return pending;
+        const task = this.generateImagePreview(key).finally(() => {
+            if (this.previewTasks.get(key) === task) this.previewTasks.delete(key);
+        });
+        this.previewTasks.set(key, task);
+        return task;
+    }
+
+    private async generateImagePreview(key: string) {
+        let original: { handle: FileHandle; mime: string } | null = null;
+        try {
+            original = await this.openAsset("images", key);
+            if (!original) return null;
+            const input = await original.handle.readFile();
+            const preview = await this.withPreviewSlot(() => createImagePreview(input));
+            await this.commit(() => this.writeAsset("previews", key, Readable.from(preview.data), preview.mime, "image-preview"));
+            return await this.openAsset("previews", key);
+        } catch (error) {
+            logger.warn("图片预览生成失败", { key, error: error instanceof Error ? error.message : String(error) });
+            return null;
+        } finally {
+            await original?.handle.close();
+        }
+    }
+
+    private async withPreviewSlot<T>(task: () => Promise<T>): Promise<T> {
+        if (this.previewActive >= 4) await new Promise<void>((resolve) => this.previewWaiters.push(resolve));
+        else this.previewActive += 1;
+        try {
+            return await task();
+        } finally {
+            const next = this.previewWaiters.shift();
+            if (next) next();
+            else this.previewActive -= 1;
+        }
     }
 
     subscribe(listener: (event: StorageChange) => void) {

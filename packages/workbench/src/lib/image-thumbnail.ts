@@ -1,4 +1,5 @@
 export const CANVAS_IMAGE_PREVIEW_MAX_EDGE = 768;
+export const CANVAS_IMAGE_PREVIEW_QUALITY = 0.92;
 
 export function getThumbnailDimensions(width: number, height: number, maxEdge = CANVAS_IMAGE_PREVIEW_MAX_EDGE) {
     const scale = Math.min(1, maxEdge / Math.max(width, height));
@@ -18,5 +19,5 @@ export async function createImageThumbnail(blob: Blob, maxEdge = CANVAS_IMAGE_PR
     }
     context.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
-    return new Promise<Blob | undefined>((resolve) => canvas.toBlob((result) => resolve(result || undefined), "image/webp", 0.86));
+    return new Promise<Blob | undefined>((resolve) => canvas.toBlob((result) => resolve(result || undefined), "image/webp", CANVAS_IMAGE_PREVIEW_QUALITY));
 }

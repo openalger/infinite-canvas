@@ -97,7 +97,7 @@ export function CreationPromptEditor({ value, references, placeholder, onChange,
         token.dataset.mention = `@${label}`;
         token.className = "mx-1 inline-flex size-5 items-center overflow-hidden rounded-sm border bg-muted align-[-0.2em] text-[10px]";
         token.title = `@${label} · ${item.name}`;
-        const source = item.dataUrl || previewUrlFor(item.storageKey);
+        const source = previewUrlFor(item.storageKey) || item.dataUrl;
         if (source) {
             const image = document.createElement("img");
             image.src = source;
@@ -161,7 +161,7 @@ export function CreationPromptEditor({ value, references, placeholder, onChange,
                                 selectMention(item, label);
                             }}
                         >
-                            {item.dataUrl || previewUrlFor(item.storageKey) ? <img src={item.dataUrl || previewUrlFor(item.storageKey)} alt="" className="size-9 rounded-md bg-muted object-cover" /> : null}
+                            {previewUrlFor(item.storageKey) || item.dataUrl ? <img src={previewUrlFor(item.storageKey) || item.dataUrl} alt="" loading="lazy" decoding="async" className="size-9 rounded-md bg-muted object-cover" /> : null}
                             <span className="min-w-0">
                                 <span className="block font-medium">@{label}</span>
                                 <span className="block truncate text-xs text-muted-foreground">{item.name}</span>

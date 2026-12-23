@@ -88,7 +88,7 @@ export const defaultConfig: AiConfig = {
     proxyEnabled: false,
     proxyUrl: DEFAULT_LOCAL_PROXY_URL,
     autoFocusOnSelect: false,
-    generateImageThumbnails: false,
+    generateImageThumbnails: true,
     generationOptions: defaultGenerationOptions,
 };
 
@@ -185,7 +185,12 @@ export const useConfigStore = create<ConfigStore>()(persist(
     {
         name: CONFIG_STORE_KEY,
         storage: createJSONStorage(() => localStorage),
-        version: 3,
+        version: 4,
+        migrate: (persisted, version) => {
+            if (version >= 4) return persisted as { config: Partial<AiConfig> };
+            const state = persisted as { config?: Partial<AiConfig> } | undefined;
+            return { ...state, config: { ...state?.config, generateImageThumbnails: true } } as { config: Partial<AiConfig> };
+        },
         partialize: (state) => ({ config: { ...state.config, channels: [], models: [], apiKey: "", baseUrl: "" } }),
         merge: (persisted, current) => ({ ...current, config: { ...defaultConfig, ...(persisted as Pick<ConfigStore, "config"> | undefined)?.config, channels: [], models: [] } }),
     },

@@ -189,7 +189,7 @@ export function readImagePreview(storageKey: string) {
     return storage.previews.getItem<Blob>(storageKey);
 }
 
-/** 优先读取已生成的缩略图；缺失时直接展示原图，不再补建缩略图。 */
+/** 优先读取缩略图；缺失时用原图生成 WebP 缩略图并写回缓存。 */
 export function loadImagePreview(storageKey?: string) {
     if (!storageKey) return Promise.resolve(undefined);
     const cached = previewUrls.get(storageKey);
@@ -197,8 +197,22 @@ export function loadImagePreview(storageKey?: string) {
     const pending = pendingPreviews.get(storageKey);
     if (pending) return pending;
     const task = (async () => {
-        const blob = await storage.previews.getItem<Blob>(storageKey) ?? await storage.images.getItem<Blob>(storageKey);
-        if (!blob) return undefined;
+        let blob = await storage.previews.getItem<Blob>(storageKey).catch(() => null);
+        if (!blob) {
+            const original = await storage.images.getItem<Blob>(storageKey);
+            if (!original) return undefined;
+            if (useConfigStore.getState().config.generateImageThumbnails) {
+                const thumbnail = await createImageThumbnail(original).catch((error) => {
+                    console.error("[images] thumbnail", error);
+                    return undefined;
+                });
+                if (thumbnail) {
+                    blob = thumbnail;
+                    await storage.previews.setItem(storageKey, thumbnail).catch((error) => console.error("[images] save thumbnail", error));
+                }
+            }
+            blob ??= original;
+        }
         const url = previewUrls.get(storageKey) ?? URL.createObjectURL(blob);
         previewUrls.set(storageKey, url);
         previewRevision += 1;

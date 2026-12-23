@@ -55,7 +55,6 @@ export default function AssetsPage() {
         downloads.current = controller;
         return () => { controller.abort(); if (downloads.current === controller) downloads.current = null; };
     }, []);
-    useEffect(() => { for (const asset of assets) if (asset.kind === "image") void loadImagePreview(asset.data.storageKey); }, [assets]);
     const [keyword, setKeyword] = useState("");
     const [kindFilter, setKindFilter] = useState<AssetKind | "all" | "folder">("all");
     const [sort, setSort] = useState<AssetSort>("newest");
@@ -518,6 +517,8 @@ function AssetCard({ asset, selecting, selected, onSelect, onOpen, menuItems, on
 }) {
     useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
     const [failedCover, setFailedCover] = useState<string>();
+    const storageKey = asset.kind === "image" ? asset.data.storageKey : undefined;
+    useEffect(() => { if (storageKey) void loadImagePreview(storageKey); }, [storageKey]);
     const cover = assetCoverUrl(asset);
     const activate = selecting ? onSelect : onOpen;
     const badge = selecting ? <button type="button" className={`asset-select-badge${selected ? " is-selected" : ""}`} aria-label={selected ? "取消选择" : "选择资产"} aria-pressed={selected}
@@ -543,7 +544,7 @@ function AssetCard({ asset, selecting, selected, onSelect, onOpen, menuItems, on
                 {asset.kind === "text" ? (
                     <div className="flex aspect-[4/3] items-start overflow-hidden p-4 text-left text-sm leading-6 text-stone-700 dark:text-stone-300"><span className="line-clamp-6 whitespace-pre-wrap">{asset.data.content}</span></div>
                 ) : cover && cover !== failedCover ? (
-                    <img src={cover} alt={asset.title} onError={() => setFailedCover(cover)} className="aspect-[4/3] w-full object-cover" />
+                    <img src={cover} alt={asset.title} loading="lazy" decoding="async" onError={() => setFailedCover(cover)} className="aspect-[4/3] w-full object-cover" />
                 ) : (
                     <div className="flex aspect-[4/3] items-center justify-center bg-stone-100 p-5 text-center text-sm leading-6 text-stone-600 dark:bg-stone-900 dark:text-stone-300">
                         {asset.kind === "audio" ? "音频文件" : "暂无封面"}
@@ -561,14 +562,23 @@ function AssetCard({ asset, selecting, selected, onSelect, onOpen, menuItems, on
 }
 
 function AssetDetailDialog({ asset, onClose, onCopy, onDownload }: { asset: Asset | null; onClose: () => void; onCopy: (asset: Asset) => void; onDownload: (asset: Asset) => void }) {
+    const [showOriginal, setShowOriginal] = useState(false);
     const [originalUrl, setOriginalUrl] = useState<string>();
     const [originalError, setOriginalError] = useState(false);
+    const [previewFailed, setPreviewFailed] = useState<string>();
+    useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
+    const preview = asset?.kind === "image" ? assetCoverUrl(asset) : undefined;
     useEffect(() => {
-        if (!asset || asset.kind !== "image") {
-            setOriginalUrl(undefined);
-            setOriginalError(false);
-            return;
-        }
+        if (asset?.kind === "image") void loadImagePreview(asset.data.storageKey);
+    }, [asset]);
+    useEffect(() => {
+        setShowOriginal(false);
+        setOriginalUrl(undefined);
+        setOriginalError(false);
+        setPreviewFailed(undefined);
+    }, [asset?.id]);
+    useEffect(() => {
+        if (!asset || asset.kind !== "image" || !showOriginal) return;
         const controller = new AbortController();
         let active = true, url: string | undefined;
         setOriginalUrl(undefined);
@@ -588,7 +598,7 @@ function AssetDetailDialog({ asset, onClose, onCopy, onDownload }: { asset: Asse
             controller.abort();
             if (url) URL.revokeObjectURL(url);
         };
-    }, [asset]);
+    }, [asset, showOriginal]);
     const meta = !asset ? "" : asset.kind === "text"
         ? `${asset.data.content.length} 字`
         : asset.kind === "audio"
@@ -604,9 +614,17 @@ function AssetDetailDialog({ asset, onClose, onCopy, onDownload }: { asset: Asse
                     <Dialog.Title className="shrink-0 pr-8 text-base font-semibold">{asset.title}</Dialog.Title>
                     <div className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg border border-stone-200 dark:border-stone-800 ${asset.kind === "text" ? "bg-background" : "bg-stone-950"}`}>
                         {asset.kind === "image" ? (
-                            originalUrl ? <img src={originalUrl} alt={asset.title} className="mx-auto block max-h-full max-w-full object-contain" />
-                                : originalError ? <div className="grid min-h-48 place-items-center text-sm text-stone-400">暂时无法读取原图</div>
-                                    : <Skeleton role="status" aria-label="正在读取原图" className="size-full rounded-none bg-white/10" />
+                            showOriginal ? (
+                                originalUrl ? <img src={originalUrl} alt={asset.title} decoding="async" className="mx-auto block max-h-full max-w-full object-contain" />
+                                    : originalError ? <div className="grid min-h-48 place-items-center text-sm text-stone-400">暂时无法读取原图</div>
+                                        : <Skeleton role="status" aria-label="正在读取原图" className="size-full rounded-none bg-white/10" />
+                            ) : preview && preview !== previewFailed ? (
+                                <button type="button" className="flex h-full w-full cursor-zoom-in items-center justify-center" aria-label="查看原图" title="点击查看原图" onClick={() => setShowOriginal(true)}>
+                                    <img src={preview} alt={asset.title} decoding="async" onError={() => setPreviewFailed(preview)} className="mx-auto block max-h-full max-w-full object-contain" />
+                                </button>
+                            ) : previewFailed ? (
+                                <div className="grid min-h-48 place-items-center text-sm text-stone-400">暂时无法读取预览</div>
+                            ) : <Skeleton role="status" aria-label="正在读取预览" className="size-full rounded-none bg-white/10" />
                         ) : asset.kind === "video" ? (
                             <MediaPlayer key={asset.id} source={{ kind: "video", storageKey: asset.data.storageKey, url: asset.data.url }} className="max-h-full w-full" />
                         ) : asset.kind === "audio" ? (
@@ -619,6 +637,7 @@ function AssetDetailDialog({ asset, onClose, onCopy, onDownload }: { asset: Asse
                         <span className="asset-tag">{assetKindLabels[asset.kind]}</span>
                         <span className="text-xs text-(--asset-secondary)">{meta}</span>
                         {asset.kind === "text" ? <AssetButton type="button" size="sm" variant="outline" onClick={() => onCopy(asset)}><Copy className="size-4" />复制文本</AssetButton> : null}
+                        {asset.kind === "image" ? <AssetButton type="button" size="sm" variant="outline" onClick={() => setShowOriginal((value) => !value)}>{showOriginal ? "查看预览" : "查看原图"}</AssetButton> : null}
                         {asset.kind !== "text" ? <AssetButton type="button" size="sm" variant="outline" onClick={() => onDownload(asset)}><Download className="size-4" />下载</AssetButton> : null}
                     </div>
                 </div> : null}
